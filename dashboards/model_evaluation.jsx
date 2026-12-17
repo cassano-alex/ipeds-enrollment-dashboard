@@ -2,10 +2,11 @@ import React, { useState } from "react";
 import { Controls, VegaChart, useQuery } from "@malloyyo/dashboard";
 
 const fmtPct = (v) => (v == null || Number.isNaN(v) ? "—" : `${(v * 100).toFixed(1)}%`);
-const fmtPp = (v) => {
+const fmtPtsDelta = (v) => {
   if (v == null || Number.isNaN(v)) return "—";
   const pts = v * 100;
-  return `${pts >= 0 ? "+" : ""}${pts.toFixed(1)} pp`;
+  const abs = Math.abs(pts).toFixed(1);
+  return pts >= 0 ? `+${abs} pts higher` : `${abs} pts lower`;
 };
 const fmtInt = (v) => (v == null || Number.isNaN(v) ? "0" : Math.round(v).toLocaleString());
 const fmtCompact = (v) => {
@@ -132,23 +133,25 @@ const stateSpec = {
   },
 };
 
-function KpiCard({ label, value, benchmark, sampleSize, accent }) {
+function KpiCard({ label, value, comparison, explanation, sampleSize, accent }) {
   return (
     <div
       style={{
         background: "#ffffff",
         border: "1px solid #e2e8f0",
-        borderTop: accent ? "3px solid #2563eb" : "3px solid #cbd5e1",
+        borderTop: accent ? "3px solid #2563eb" : "3px solid #64748b",
         borderRadius: 10,
         padding: "14px 16px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
       }}
     >
-      <div style={{ fontSize: 12, fontWeight: 600, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-        {label}
-      </div>
-      <div style={{ fontSize: 28, fontWeight: 700, color: "#0f172a", margin: "4px 0 4px" }}>{value}</div>
-      <div style={{ fontSize: 12, fontWeight: 600, color: accent ? "#2563eb" : "#334155" }}>{benchmark}</div>
-      <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>{sampleSize}</div>
+      <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a" }}>{label}</div>
+      <div style={{ fontSize: 28, fontWeight: 800, color: accent ? "#1d4ed8" : "#0f172a", margin: "2px 0" }}>{value}</div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: accent ? "#2563eb" : "#334155" }}>{comparison}</div>
+      <div style={{ fontSize: 12, color: "#475569", lineHeight: 1.4, marginTop: 2 }}>{explanation}</div>
+      <div style={{ fontSize: 11, color: "#64748b", marginTop: "auto", paddingTop: 4 }}>{sampleSize}</div>
     </div>
   );
 }
@@ -170,6 +173,8 @@ export default function Dashboard({ givens }) {
     k.rule_b_pt_concentration != null && k.rule_a_pt_concentration != null
       ? Number(k.rule_b_pt_concentration) - Number(k.rule_a_pt_concentration)
       : null;
+  const campusDelta = Number(k.campus_delta_b_vs_a || 0);
+  const ptGain = Number(k.pt_students_gain_b_vs_a || 0);
 
   const filteredShifts = shiftRows.filter((r) => {
     if (shiftFilter === "GAINED") return r.targeting_shift === "Model B Only (Gained)";
@@ -181,52 +186,85 @@ export default function Dashboard({ givens }) {
     <div style={{ maxWidth: 1220, margin: "0 auto", padding: 24, fontFamily: "system-ui, sans-serif", color: "#0f172a" }}>
       <div style={{ marginBottom: 14 }}>
         <h1 style={{ margin: "0 0 6px", fontSize: 24 }}>
-          Targeting by Part-Time Headcount Reaches +437k More Part-Time Students With 10 Fewer Grants
+          Funding Colleges by Part-Time Headcount Reaches +437k More Part-Time Students With 10 Fewer Grants
         </h1>
         <p style={{ margin: 0, color: "#475569", fontSize: 14 }}>
-          Evaluates <strong>Model A (Status Quo: Total Enrollment &ge; 10,000)</strong> vs.{" "}
-          <strong>Model B (Proposed Rule: Part-Time Enrollment &ge; 4,350)</strong> for U.S. postsecondary part-time student support grants (IPEDS Fall 2023).
+          Compares two grant rules across U.S. colleges (IPEDS Fall 2023): which rule reaches more part-time learners without increasing the number of funded campuses?
         </p>
       </div>
 
-      <div style={{ marginBottom: 18 }}>
+      <div style={{ marginBottom: 14 }}>
         <Controls />
       </div>
 
-      {/* Top KPI Row: every card includes benchmark/delta + sample size n */}
+      {/* Plain-English Rule Key */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 16,
+          padding: "10px 14px",
+          background: "#f8fafc",
+          border: "1px solid #e2e8f0",
+          borderRadius: 8,
+          marginBottom: 14,
+          fontSize: 13,
+          color: "#334155",
+        }}
+      >
+        <span>
+          <strong style={{ color: "#1d4ed8" }}>Model B (Proposed Rule):</strong> Fund colleges with{" "}
+          <strong>&ge; 4,350 part-time students</strong>
+        </span>
+        <span style={{ color: "#cbd5e1" }}>|</span>
+        <span>
+          <strong style={{ color: "#475569" }}>Model A (Status Quo):</strong> Fund colleges with{" "}
+          <strong>&ge; 10,000 total students</strong>
+        </span>
+      </div>
+
+      {/* Top KPI Row: plain-English cards with Model A benchmark + sample size n */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
           gap: 14,
           marginBottom: 18,
         }}
       >
         <KpiCard
-          label="Model B PT Capture Rate"
+          label="Part-Time Students Reached"
           value={kpiLoading ? "…" : fmtPct(k.rule_b_pt_capture_rate)}
-          benchmark={`${fmtPp(k.capture_rate_lift_b_vs_a)} vs. Model A (${fmtPct(k.rule_a_pt_capture_rate)})`}
-          sampleSize={`n = ${fmtCompact(k.total_pt_enrollment)} total PT students`}
+          comparison={`${fmtPtsDelta(k.capture_rate_lift_b_vs_a)} than Model A (${fmtPct(k.rule_a_pt_capture_rate)})`}
+          explanation={`Model B covers ${fmtCompact(k.rule_b_pt_captured)} part-time students (${ptGain >= 0 ? "+" : ""}${fmtCompact(ptGain)} more than Model A).`}
+          sampleSize={`Share of n = ${fmtCompact(k.total_pt_enrollment)} U.S. part-time students`}
           accent
         />
         <KpiCard
-          label="Campuses Funded (Model B)"
-          value={kpiLoading ? "…" : fmtInt(k.rule_b_targeted_campuses)}
-          benchmark={`${Number(k.campus_delta_b_vs_a || 0) >= 0 ? "+" : ""}${fmtInt(k.campus_delta_b_vs_a)} vs. Model A (${fmtInt(k.rule_a_targeted_campuses)})`}
-          sampleSize={`out of n = ${fmtInt(k.college_count)} reporting campuses`}
+          label="Colleges Funded (Grant Count)"
+          value={kpiLoading ? "…" : `${fmtInt(k.rule_b_targeted_campuses)} colleges`}
+          comparison={
+            campusDelta < 0
+              ? `${fmtInt(Math.abs(campusDelta))} fewer colleges than Model A (${fmtInt(k.rule_a_targeted_campuses)})`
+              : `${campusDelta > 0 ? "+" : ""}${fmtInt(campusDelta)} vs. Model A (${fmtInt(k.rule_a_targeted_campuses)})`
+          }
+          explanation="Measures program size: Model B reaches more part-time students while funding fewer campuses."
+          sampleSize={`Out of n = ${fmtInt(k.college_count)} reporting U.S. colleges`}
         />
         <KpiCard
-          label="PT Concentration at Funded Campuses"
+          label="Part-Time Share at Funded Colleges"
           value={kpiLoading ? "…" : fmtPct(k.rule_b_pt_concentration)}
-          benchmark={`${fmtPp(concDelta)} vs. Model A (${fmtPct(k.rule_a_pt_concentration)})`}
-          sampleSize="share of funded enrollment that is part-time"
+          comparison={`${fmtPtsDelta(concDelta)} than Model A (${fmtPct(k.rule_a_pt_concentration)})`}
+          explanation="About half of students at Model B colleges attend part-time—less money goes to full-time campuses."
+          sampleSize="Part-time students ÷ total students at funded colleges"
           accent
         />
         <KpiCard
           label="Part-Time Students per Grant"
           value={kpiLoading ? "…" : fmtInt(k.rule_b_pt_per_campus)}
-          benchmark={`${perCampusDelta != null && perCampusDelta >= 0 ? "+" : ""}${fmtInt(perCampusDelta)} vs. Model A (${fmtInt(k.rule_a_pt_per_campus)})`}
-          sampleSize={`${fmtCompact(k.rule_b_pt_captured)} PT reached (${Number(k.pt_students_gain_b_vs_a || 0) >= 0 ? "+" : ""}${fmtCompact(k.pt_students_gain_b_vs_a)} vs. A)`}
+          comparison={`${perCampusDelta != null && perCampusDelta >= 0 ? "+" : ""}${fmtInt(perCampusDelta)} more per college than Model A (${fmtInt(k.rule_a_pt_per_campus)})`}
+          explanation="Average number of part-time learners reached for each college awarded a grant."
+          sampleSize={`Based on ${fmtInt(k.rule_b_targeted_campuses)} funded colleges under Model B`}
         />
       </div>
 
@@ -241,7 +279,7 @@ export default function Dashboard({ givens }) {
       >
         <div style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#ffffff" }}>
           <h2 style={{ margin: "0 0 4px", fontSize: 16 }}>
-            Model B Gains +19.1 pp Capture in Public 2-Year Colleges
+            Model B Reaches +19.1 More Percentage Points in Public 2-Year Colleges
           </h2>
           <p style={{ margin: "0 0 10px", fontSize: 12, color: "#64748b" }}>
             Replaces low-part-time 4-year flagships with commuter-heavy community colleges.

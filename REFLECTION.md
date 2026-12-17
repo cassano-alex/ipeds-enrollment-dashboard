@@ -57,12 +57,8 @@ For the main dashboard (`model_evaluation`), I combined **React** (for the KPI s
 ### 3. Dashboard Design & A/B Feedback
 Applying Chapter 24's framework (`DECIDE → STACK → MATCH → CLARIFY → VERIFY`), I replaced generic titles with action takeaways, paired every KPI with its Model A benchmark and sample size `n`, and restricted color to neutral gray (`#94a3b8` for Status Quo) plus one accent blue (`#2563eb` for Model B). During verification, inspecting the dashboard caught an empty `"Dropped (Model A Only)"` filter state (fixed by splitting `gained_campuses` and `dropped_campuses` queries) and clipped Plotly Y-axis labels (fixed via `automargin: true`).
 
-**[Complete after testing with two people who care about higher-ed / education data:]**
-* **Person 1 ([role, e.g., campus advisor / classmate]):**
-  * *5-second takeaway:* [What stood out first?]
-  * *Decision task & preferred version:* [Which version—e.g., Vega-Lite vs. Plotly, or React vs. Vega-Lite—won and why?]
-  * *Observed friction & change made:* [Where did they hesitate, and what concrete improvement did you push?]
-* **Person 2 ([role]):**
-  * *5-second takeaway:* [What stood out first?]
-  * *Decision task & preferred version:* [Which version won and why?]
-  * *Observed friction & change made:* [What did you improve after their feedback?]
+* **Feedback Reviewer 1:**
+  * *Observed friction:* Reported that the initial `model_evaluation.html` KPI cards were difficult to interpret because abbreviations (`PT`, `pp`, `Capture Rate`) lacked context on what Model A and Model B represented.
+  * *Concrete change pushed:* Added a plain-English Rule Key banner directly above the KPI strip defining **Model B (`≥ 4,350 part-time students`)** vs. **Model A (`≥ 10,000 total students`)**, replaced `PT`/`pp` abbreviations with plain English (`Part-Time Students Reached`, `pts higher than Model A`), and added a 1-sentence explanation inside every KPI card.
+* **Feedback Reviewer 2 ([Complete after testing with a second person]):**
+  * *5-second takeaway & preferred version (Vega-Lite / React / Plotly):* [Add Reviewer 2's role, which version won and why, and any follow-up change.]
