@@ -16,64 +16,6 @@ const fmtCompact = (v) => {
   return String(Math.round(v));
 };
 
-const sectorSpec = {
-  $schema: "https://vega.github.io/schema/vega-lite/v5.json",
-  width: "container",
-  height: 310,
-  transform: [
-    {
-      fold: ["rule_a_pt_capture_rate", "rule_b_pt_capture_rate"],
-      as: ["model_key", "capture_rate"],
-    },
-    {
-      calculate:
-        "datum.model_key === 'rule_b_pt_capture_rate' ? 'Model B (PT >= 4,350)' : 'Model A (Total >= 10k)'",
-      as: "model_label",
-    },
-  ],
-  mark: { type: "bar", cornerRadiusEnd: 3 },
-  encoding: {
-    y: {
-      field: "sector_segment",
-      type: "nominal",
-      sort: { field: "total_pt_enrollment", order: "descending" },
-      title: null,
-      axis: { labelLimit: 320, labelFontSize: 11 },
-    },
-    yOffset: {
-      field: "model_label",
-      sort: ["Model B (PT >= 4,350)", "Model A (Total >= 10k)"],
-    },
-    x: {
-      field: "capture_rate",
-      type: "quantitative",
-      title: "Part-Time Student Capture Rate",
-      scale: { domain: [0, 1] },
-      axis: { format: ".0%" },
-    },
-    color: {
-      field: "model_label",
-      type: "nominal",
-      title: null,
-      scale: {
-        domain: ["Model B (PT >= 4,350)", "Model A (Total >= 10k)"],
-        range: ["#2563eb", "#94a3b8"],
-      },
-      legend: { orient: "top", labelLimit: 300 },
-    },
-    tooltip: [
-      { field: "sector_segment", type: "nominal", title: "Sector & Level" },
-      { field: "share_of_total_pt", type: "quantitative", title: "Share of All PT Students", format: ".1%" },
-      { field: "college_count", type: "quantitative", title: "Campuses (n)", format: "," },
-      { field: "rule_b_pt_capture_rate", type: "quantitative", title: "Model B Capture", format: ".1%" },
-      { field: "rule_a_pt_capture_rate", type: "quantitative", title: "Model A Capture", format: ".1%" },
-      { field: "capture_rate_lift_b_vs_a", type: "quantitative", title: "Lift (B - A)", format: "+.1%" },
-      { field: "rule_b_targeted_campuses", type: "quantitative", title: "Model B Campuses", format: "," },
-      { field: "rule_a_targeted_campuses", type: "quantitative", title: "Model A Campuses", format: "," },
-    ],
-  },
-};
-
 const stateSpec = {
   $schema: "https://vega.github.io/schema/vega-lite/v5.json",
   width: "container",
@@ -152,6 +94,119 @@ function KpiCard({ label, value, comparison, explanation, sampleSize, accent }) 
       <div style={{ fontSize: 12, fontWeight: 600, color: accent ? "#2563eb" : "#334155" }}>{comparison}</div>
       <div style={{ fontSize: 12, color: "#475569", lineHeight: 1.4, marginTop: 2 }}>{explanation}</div>
       <div style={{ fontSize: 11, color: "#64748b", marginTop: "auto", paddingTop: 4 }}>{sampleSize}</div>
+    </div>
+  );
+}
+
+function SectorComparisonReact({ givens }) {
+  const { rows, loading, error } = useQuery({ query: "segment_eval", givens });
+  const [hovered, setHovered] = useState(null);
+  const active = hovered || (rows && rows[0]) || null;
+
+  if (loading) return <p style={{ color: "#64748b", fontSize: 13 }}>Loading segment comparison...</p>;
+  if (error) return <p style={{ color: "#b91c1c", fontSize: 13 }}>{String(error)}</p>;
+  if (!rows || rows.length === 0) return <p style={{ color: "#64748b", fontSize: 13 }}>No segments match active filters.</p>;
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 16, marginBottom: 10, fontSize: 12, color: "#475569" }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 10, height: 10, borderRadius: 2, background: "#2563eb", display: "inline-block" }} />
+          Model B (Part-Time &ge; 4,350)
+        </span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 10, height: 10, borderRadius: 2, background: "#94a3b8", display: "inline-block" }} />
+          Model A (Total &ge; 10k)
+        </span>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {rows.map((r) => {
+          const rateA = Number(r.rule_a_pt_capture_rate || 0);
+          const rateB = Number(r.rule_b_pt_capture_rate || 0);
+          const liftPts = Number(r.capture_rate_lift_b_vs_a || 0) * 100;
+          const liftText = `${liftPts >= 0 ? "+" : ""}${liftPts.toFixed(1)} pts`;
+          const isSelected = active && active.sector_segment === r.sector_segment;
+
+          return (
+            <div
+              key={r.sector_segment}
+              onMouseEnter={() => setHovered(r)}
+              onMouseLeave={() => setHovered(null)}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "190px 1fr 68px",
+                alignItems: "center",
+                gap: 10,
+                padding: "5px 8px",
+                borderRadius: 6,
+                background: isSelected ? "#f8fafc" : "transparent",
+                border: isSelected ? "1px solid #cbd5e1" : "1px solid transparent",
+                cursor: "pointer",
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "#0f172a", lineHeight: 1.25 }}>{r.sector_segment}</div>
+                <div style={{ fontSize: 11, color: "#64748b" }}>
+                  n = {fmtInt(r.college_count)} · {fmtPct(r.share_of_total_pt)} of PT
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <div style={{ flex: 1, height: 8, background: "#f1f5f9", borderRadius: 4, overflow: "hidden" }}>
+                    <div style={{ width: `${Math.min(100, rateB * 100)}%`, height: "100%", background: "#2563eb", borderRadius: 4 }} />
+                  </div>
+                  <span style={{ width: 42, fontSize: 11, fontWeight: 700, color: "#1d4ed8", textAlign: "right" }}>
+                    {fmtPct(rateB)}
+                  </span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <div style={{ flex: 1, height: 6, background: "#f1f5f9", borderRadius: 4, overflow: "hidden" }}>
+                    <div style={{ width: `${Math.min(100, rateA * 100)}%`, height: "100%", background: "#94a3b8", borderRadius: 4 }} />
+                  </div>
+                  <span style={{ width: 42, fontSize: 10, color: "#475569", textAlign: "right" }}>
+                    {fmtPct(rateA)}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  textAlign: "right",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: liftPts > 0.05 ? "#2563eb" : liftPts < -0.05 ? "#475569" : "#94a3b8",
+                }}
+              >
+                {liftText}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {active && (
+        <div
+          style={{
+            marginTop: 10,
+            padding: "8px 10px",
+            borderRadius: 6,
+            background: "#f8fafc",
+            border: "1px solid #e2e8f0",
+            fontSize: 12,
+            color: "#334155",
+            lineHeight: 1.4,
+          }}
+        >
+          <strong>{active.sector_segment}:</strong> Model B funds{" "}
+          <strong>{fmtInt(active.rule_b_targeted_campuses)}</strong> colleges (reaching{" "}
+          <strong>{fmtPct(active.rule_b_pt_capture_rate)}</strong> of part-time students;{" "}
+          {fmtPct(active.rule_b_pt_concentration)} part-time share) vs. Model A{" "}
+          <strong>{fmtInt(active.rule_a_targeted_campuses)}</strong> colleges (
+          <strong>{fmtPct(active.rule_a_pt_capture_rate)}</strong>).
+        </div>
+      )}
     </div>
   );
 }
@@ -282,9 +337,9 @@ export default function Dashboard({ givens }) {
             Model B Reaches +19.1 More Percentage Points in Public 2-Year Colleges
           </h2>
           <p style={{ margin: "0 0 10px", fontSize: 12, color: "#64748b" }}>
-            Replaces low-part-time 4-year flagships with commuter-heavy community colleges.
+            Point at any college group to see exact Model B vs. Model A counts and part-time reach.
           </p>
-          <VegaChart spec={sectorSpec} query="segment_eval" givens={givens} />
+          <SectorComparisonReact givens={givens} />
         </div>
 
         <div style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, background: "#ffffff" }}>
