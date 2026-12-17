@@ -1,0 +1,8 @@
+##" U.S. Postsecondary Enrollment & Part-Time Support Targeting (IPEDS 2023): 5,762 colleges and universities with fall enrollment, attendance mix, and Model A vs. Model B outreach policy metrics.
+## dataset { title="U.S. College Enrollment & Targeting (IPEDS 2023)" }
+
+import "ipeds2023.malloy"
+
+export {
+  ipeds2023_v2
+}

@@ -1,0 +1,27 @@
+##! experimental.givens
+import "../ipeds2023.malloy"
+
+#" Plotly comparison of Status Quo Model A vs. Proposed Model B part-time capture rates across institution segments.
+# artifact { title="Model Evaluation · Plotly Layer" }
+query: segment_eval is ipeds2023_v2 -> {
+  where:
+    has_enrollment_data,
+    state ~ $STATE,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS
+  group_by: sector_segment
+  aggregate:
+    college_count
+    total_pt_enrollment
+    share_of_total_pt is total_pt_enrollment / all(total_pt_enrollment)
+    rule_a_targeted_campuses
+    rule_b_targeted_campuses
+    rule_a_pt_capture_rate
+    rule_b_pt_capture_rate
+    capture_rate_lift_b_vs_a
+    rule_a_pt_concentration
+    rule_b_pt_concentration
+    rule_b_pt_per_campus
+  order_by: total_pt_enrollment desc
+}

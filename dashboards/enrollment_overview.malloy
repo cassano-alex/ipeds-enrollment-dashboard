@@ -1,0 +1,67 @@
+##! experimental.givens
+import "../ipeds2023.malloy"
+
+#" Fall 2023 enrollment across 5,762 U.S. postsecondary institutions — compare states, sectors, institution levels, and campus size tiers.
+# artifact { title="U.S. College Enrollment (IPEDS 2023)" } dashboard { columns=6 }
+query: enrollment_overview is ipeds2023_v2 -> {
+  where:
+    state ~ $STATE,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS,
+    enrollment ~ $ENROLLMENT_RANGE
+
+  # colspan=2
+  aggregate:
+    # label="Total Enrollment"
+    # number=auto
+    total_enrollment
+
+    # label="Institutions"
+    # number="#,##0"
+    college_count
+
+    # label="Avg Enrollment"
+    # number="#,##0"
+    average_enrollment
+
+    # label="Full-Time Share"
+    # percent
+    percent_FT
+
+    # label="Part-Time Share"
+    # percent
+    percent_PT
+
+    # label="Undergraduate Share"
+    # percent
+    percent_UG
+
+  # colspan=3
+  nest:
+    # break
+    # bar_chart { x=state y=total_enrollment }
+    # label="Top States by Total Enrollment"
+    # subtitle="Which U.S. states enroll the most postsecondary students?"
+    top_states is enrollment_by_state
+
+    # bar_chart { x=control y=total_enrollment }
+    # label="Enrollment by Institution Control"
+    # subtitle="How does total enrollment compare across Public, Private not-for-profit, and Private for-profit sectors?"
+    by_control is enrollment_by_control
+
+    # bar_chart { x=level y=total_enrollment }
+    # label="Enrollment by Institution Level"
+    # subtitle="Four-year institutions vs. 2-year and below-associate campuses"
+    by_level is enrollment_by_level
+
+    # bar_chart { x=enrollment_size y=total_enrollment }
+    # label="Enrollment by Campus Size Tier"
+    # subtitle="Small (<3,000), Medium (3,000–9,999), and Large (10,000+) campuses"
+    by_size is college_size_chart
+
+    # colspan=6
+    # label="Top 15 Institutions by Fall 2023 Enrollment"
+    # subtitle="Individual institutions matching your active filters, sorted by total enrollment"
+    leading_campuses is top_institutions
+}

@@ -1,0 +1,14 @@
+{
+  "name": "ipeds-enrollment-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "IPEDS 2023 U.S. College Enrollment & Part-Time Support Targeting Dashboard (Malloy + DuckDB-WASM)",
+  "scripts": {
+    "lint": "malloyyo lint",
+    "dev": "malloyyo dashboard dev",
+    "bundle": "node scripts/bundle.mjs"
+  },
+  "dependencies": {
+    "plotly.js-dist-min": "^3.0.0"
+  }
+}

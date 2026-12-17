@@ -1,0 +1,101 @@
+##! experimental.givens
+import "../ipeds2023.malloy"
+
+#" Main Model Evaluation Dashboard comparing Status Quo Model A (Total Enrollment >= 10,000) vs. Proposed Model B (Part-Time Enrollment >= 4,350).
+# artifact { title="Part-Time Support Grant Targeting · Model Evaluation" }
+query: decision_kpis is ipeds2023_v2 -> {
+  where:
+    has_enrollment_data,
+    state ~ $STATE,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS
+  aggregate:
+    college_count
+    total_enrollment
+    total_pt_enrollment
+    rule_a_targeted_campuses
+    rule_b_targeted_campuses
+    campus_delta_b_vs_a
+    rule_a_pt_captured
+    rule_b_pt_captured
+    pt_students_gain_b_vs_a
+    rule_a_pt_capture_rate
+    rule_b_pt_capture_rate
+    capture_rate_lift_b_vs_a
+    rule_a_pt_per_campus
+    rule_b_pt_per_campus
+    rule_a_pt_concentration
+    rule_b_pt_concentration
+}
+
+query: segment_eval is ipeds2023_v2 -> segment_model_comparison + {
+  where:
+    state ~ $STATE,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS
+}
+
+query: state_eval is ipeds2023_v2 -> {
+  where:
+    has_enrollment_data,
+    state ~ $STATE,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS
+  group_by: state
+  aggregate:
+    college_count
+    total_pt_enrollment
+    rule_a_targeted_campuses
+    rule_b_targeted_campuses
+    rule_a_pt_capture_rate
+    rule_b_pt_capture_rate
+    capture_rate_lift_b_vs_a
+    rule_b_pt_concentration
+  order_by: total_pt_enrollment desc
+  limit: 10
+}
+
+query: gained_campuses is ipeds2023_v2 -> {
+  where:
+    has_enrollment_data,
+    targeting_shift = 'Model B Only (Gained)',
+    state ~ $STATE,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS
+  group_by:
+    institution_name
+    state
+    sector_segment
+    targeting_shift
+  aggregate:
+    total_enrollment
+    total_pt_enrollment
+    percent_PT
+  order_by: total_pt_enrollment desc
+  limit: 25
+}
+
+query: dropped_campuses is ipeds2023_v2 -> {
+  where:
+    has_enrollment_data,
+    targeting_shift = 'Model A Only (Dropped)',
+    state ~ $STATE,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS
+  group_by:
+    institution_name
+    state
+    sector_segment
+    targeting_shift
+  aggregate:
+    total_enrollment
+    total_pt_enrollment
+    percent_PT
+  order_by: total_enrollment desc
+  limit: 25
+}

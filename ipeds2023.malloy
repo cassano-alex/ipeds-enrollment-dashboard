@@ -1,0 +1,440 @@
+##! experimental { access_modifiers givens }
+
+source: ipeds2023_raw is duckdb.table('docs/ipeds_2023.parquet')
+
+#" U.S. postsecondary institutions in Fall 2023 (IPEDS): institutional characteristics, student attendance, and Model A vs. Model B part-time support targeting rules.
+#(agent) Grain: one row per U.S. postsecondary institution (5,762 total; 5,673 with reported enrollment, 89 system/administrative rows with null enrollment).
+#(agent) Never invent custom definitions for part-time share, capture rate, or targeting rules: use rule_a_* (Status Quo: enrollment >= 10,000) and rule_b_* (Proposed Policy: pt_enrollment >= 4,350), and exclude null-enrollment rows only where documented.
+source: ipeds2023 is ipeds2023_raw include {
+  internal:
+    unitid,
+    `institution name`,
+    `HD2023.State abbreviation`,
+    `HD2023.Control of institution`,
+    `HD2023.Level of institution`,
+    `HD2023.Degree-granting status`,
+    `DRVEF2023_RV.Total  enrollment`,
+    `DRVEF2023_RV.Full-time enrollment`,
+    `DRVEF2023_RV.Part-time enrollment`,
+    `DRVEF2023_RV.Undergraduate enrollment`,
+    `DRVEF2023_RV.Graduate enrollment`
+} extend {
+  primary_key: institution_id
+
+  #" Unique IPEDS UnitID for each institution.
+  public dimension: institution_id is unitid
+
+  #" Official institution name from IPEDS HD2023.
+  # label="Institution"
+  public dimension: institution_name is `institution name`
+
+  #" Full U.S. state or District of Columbia name.
+  # label="State"
+  public dimension: state is `HD2023.State abbreviation`
+
+  #" Institutional sector control: Public, Private not-for-profit, or Private for-profit.
+  # label="Institution Control"
+  public dimension: control is `HD2023.Control of institution`
+
+  #" Highest offering level: Four or more years, At least 2 but less than 4 years, or Less than 2 years.
+  # label="Institution Level"
+  public dimension: level is `HD2023.Level of institution`
+
+  #" Degree-granting status: Degree-granting or Nondegree-granting, primarily postsecondary.
+  # label="Degree Status"
+  public dimension: degree_status is `HD2023.Degree-granting status`
+
+  #" Combined sector and level segment (e.g., Public · At least 2 but less than 4 years).
+  # label="Sector & Level Segment"
+  public dimension: sector_segment is concat(control, ' · ', level)
+
+  #" Total fall 2023 enrollment at the institution (null for 89 system/non-reporting rows).
+  # label="Enrollment"
+  public dimension: enrollment is `DRVEF2023_RV.Total  enrollment`
+
+  #" Full-time fall 2023 enrollment at the institution.
+  public dimension: FT_enrollment is `DRVEF2023_RV.Full-time enrollment`
+
+  #" Part-time fall 2023 enrollment at the institution.
+  public dimension: PT_enrollment is `DRVEF2023_RV.Part-time enrollment`
+
+  #" Undergraduate fall 2023 enrollment at the institution.
+  public dimension: UG_enrollment is `DRVEF2023_RV.Undergraduate enrollment`
+
+  #" Graduate fall 2023 enrollment at the institution.
+  public dimension: GR_enrollment is `DRVEF2023_RV.Graduate enrollment`
+
+  #" True when the institution has non-null fall 2023 enrollment data.
+  public dimension: has_enrollment_data is enrollment is not null
+
+  #" True when total enrollment is below 3,000 students.
+  public dimension: is_small is enrollment < 3000
+
+  #" True when total enrollment is between 3,000 and 9,999 students.
+  public dimension: is_medium is enrollment >= 3000 and enrollment < 10000
+
+  #" True when total enrollment is 10,000 or more students.
+  public dimension: is_large is enrollment >= 10000
+
+  #" Attendance profile based on full-time share: Mostly Full-Time (>=75%), Mixed (50–74%), Mostly Part-Time (<50%), or No Enrollment Data.
+  public dimension: attendance_category is
+    pick 'Mostly Full-Time' when FT_enrollment / enrollment >= 0.75
+    pick 'Mixed Enrollment' when FT_enrollment / enrollment >= 0.50
+    pick 'Mostly Part-Time' when FT_enrollment / enrollment > 0
+    else 'No Enrollment Data'
+
+  #" Status Quo Model A flag: true if total enrollment >= 10,000 students (targets 503 campuses nationally).
+  public dimension: is_targeted_a is enrollment >= 10000
+
+  #" Proposed Policy Model B flag: true if part-time enrollment >= 4,350 students (targets 493 campuses nationally).
+  public dimension: is_targeted_b is PT_enrollment >= 4350
+
+  #" Comparison bucket showing whether a campus is targeted by Both Models, Only Model B (Gained), Only Model A (Dropped), or Neither.
+  # label="Targeting Shift"
+  public dimension: targeting_shift is
+    pick 'Both Models (Kept)' when is_targeted_a and is_targeted_b
+    pick 'Model B Only (Gained)' when (not is_targeted_a) and is_targeted_b
+    pick 'Model A Only (Dropped)' when is_targeted_a and (not is_targeted_b)
+    else 'Not Targeted'
+
+  #" Total fall 2023 enrollment summed across institutions with reported enrollment.
+  # label="Total Enrollment" number="#,##0"
+  public measure: total_enrollment is sum(enrollment)
+
+  #" Total part-time enrollment summed across institutions with reported enrollment.
+  # label="Total Part-Time Students" number="#,##0"
+  public measure: total_pt_enrollment is sum(PT_enrollment)
+
+  #" Mean total enrollment per institution (averages over the 5,673 institutions with reported enrollment; nulls excluded by avg).
+  # label="Avg Enrollment" number="#,##0"
+  public measure: average_enrollment is avg(enrollment)
+
+  #" Total count of institutions in the IPEDS table (includes all 5,762 rows, even 89 without enrollment figures).
+  # label="Institutions" number="#,##0"
+  public measure: college_count is count()
+
+  #" Count of institutions with reported fall 2023 enrollment (excludes 89 null-enrollment rows).
+  # label="Reporting Institutions" number="#,##0"
+  public measure: reporting_college_count is count() {
+    where: has_enrollment_data
+  }
+
+  #" Count of small institutions (total enrollment < 3,000).
+  # label="Small (<3k)" number="#,##0"
+  public measure: small_college_count is count() {
+    where: is_small
+  }
+
+  #" Count of medium institutions (total enrollment 3,000 to 9,999).
+  # label="Medium (3k-10k)" number="#,##0"
+  public measure: medium_college_count is count() {
+    where: is_medium
+  }
+
+  #" Count of large institutions (total enrollment >= 10,000).
+  # label="Large (10k+)" number="#,##0"
+  public measure: large_college_count is count() {
+    where: is_large
+  }
+
+  #" Full-time share of total enrollment: sum(FT_enrollment) / sum(enrollment).
+  # label="Full-Time %" percent
+  public measure: percent_FT is sum(FT_enrollment) / sum(enrollment)
+
+  #" Part-time share of total enrollment: sum(PT_enrollment) / sum(enrollment).
+  # label="Part-Time %" percent
+  public measure: percent_PT is sum(PT_enrollment) / sum(enrollment)
+
+  #" Undergraduate share of total enrollment: sum(UG_enrollment) / sum(enrollment).
+  # label="Undergraduate %" percent
+  public measure: percent_UG is sum(UG_enrollment) / sum(enrollment)
+
+  #" Graduate share of total enrollment: sum(GR_enrollment) / sum(enrollment).
+  # label="Graduate %" percent
+  public measure: percent_GR is sum(GR_enrollment) / sum(enrollment)
+
+  #" Number of institutions targeted by Status Quo Model A (enrollment >= 10,000).
+  # label="Model A Campuses" number="#,##0"
+  public measure: rule_a_targeted_campuses is count() {
+    where: is_targeted_a
+  }
+
+  #" Number of institutions targeted by Proposed Policy Model B (PT_enrollment >= 4,350).
+  # label="Model B Campuses" number="#,##0"
+  public measure: rule_b_targeted_campuses is count() {
+    where: is_targeted_b
+  }
+
+  #" Net change in targeted campuses (Model B minus Model A).
+  # label="Campus Delta (B - A)" number="+#,##0;-#,##0;0"
+  public measure: campus_delta_b_vs_a is rule_b_targeted_campuses - rule_a_targeted_campuses
+
+  #" Total part-time students reached at campuses targeted by Model A (sum of PT_enrollment where enrollment >= 10,000).
+  # label="Model A PT Reached" number="#,##0"
+  public measure: rule_a_pt_captured is sum(PT_enrollment) {
+    where: is_targeted_a
+  }
+
+  #" Total part-time students reached at campuses targeted by Model B (sum of PT_enrollment where PT_enrollment >= 4,350).
+  # label="Model B PT Reached" number="#,##0"
+  public measure: rule_b_pt_captured is sum(PT_enrollment) {
+    where: is_targeted_b
+  }
+
+  #" Additional part-time students reached by Model B over Model A (rule_b_pt_captured - rule_a_pt_captured).
+  # label="Extra PT Reached (B - A)" number="+#,##0;-#,##0;0"
+  public measure: pt_students_gain_b_vs_a is coalesce(rule_b_pt_captured, 0) - coalesce(rule_a_pt_captured, 0)
+
+  #" Model A Target Capture Rate: share of all part-time students in the slice reached by Model A (rule_a_pt_captured / total_pt_enrollment; returns 0 if none targeted).
+  # label="Model A Capture Rate" percent
+  public measure: rule_a_pt_capture_rate is coalesce(rule_a_pt_captured, 0) / total_pt_enrollment
+
+  #" Model B Target Capture Rate: share of all part-time students in the slice reached by Model B (rule_b_pt_captured / total_pt_enrollment; returns 0 if none targeted).
+  # label="Model B Capture Rate" percent
+  public measure: rule_b_pt_capture_rate is coalesce(rule_b_pt_captured, 0) / total_pt_enrollment
+
+  #" Capture Rate Lift (percentage points): Model B Target Capture Rate minus Model A Target Capture Rate.
+  # label="Capture Lift (B - A)" percent
+  public measure: capture_rate_lift_b_vs_a is rule_b_pt_capture_rate - rule_a_pt_capture_rate
+
+  #" Model A Targeting Efficiency: average part-time students reached per targeted campus (rule_a_pt_captured / rule_a_targeted_campuses).
+  # label="Model A PT / Campus" number="#,##0"
+  public measure: rule_a_pt_per_campus is rule_a_pt_captured / nullif(rule_a_targeted_campuses, 0)
+
+  #" Model B Targeting Efficiency: average part-time students reached per targeted campus (rule_b_pt_captured / rule_b_targeted_campuses).
+  # label="Model B PT / Campus" number="#,##0"
+  public measure: rule_b_pt_per_campus is rule_b_pt_captured / nullif(rule_b_targeted_campuses, 0)
+
+  #" Model A Part-Time Concentration: share of total enrollment at Model A targeted campuses that is part-time.
+  # label="Model A PT Concentration" percent
+  public measure: rule_a_pt_concentration is rule_a_pt_captured / sum(enrollment) { where: is_targeted_a }
+
+  #" Model B Part-Time Concentration: share of total enrollment at Model B targeted campuses that is part-time.
+  # label="Model B PT Concentration" percent
+  public measure: rule_b_pt_concentration is rule_b_pt_captured / sum(enrollment) { where: is_targeted_b }
+}
+
+#" Extended IPEDS 2023 semantic model with campus size tiers, Model A vs. Model B policy evaluation views, and dashboard breakdowns.
+#(agent) Always use this source for dashboards and ad-hoc questions on enrollment, part-time concentration, or Model A vs. Model B targeting performance.
+#(agent) Prefer rule_b_pt_capture_rate, rule_a_pt_capture_rate, capture_rate_lift_b_vs_a, rule_b_pt_concentration, and rule_b_pt_per_campus when comparing targeting policies.
+source: ipeds2023_v2 is ipeds2023 extend {
+  #" Campus size bucket: Large (10,000+), Medium (3,000–9,999), Small (<3,000), or No Enrollment Data.
+  # label="Campus Size Tier"
+  public dimension: enrollment_size is
+    pick 'Large (10,000+)' when is_large
+    pick 'Medium (3,000–9,999)' when is_medium
+    pick 'Small (<3,000)' when is_small
+    else 'No Enrollment Data'
+
+  #" Top 12 states ranked by total fall 2023 enrollment.
+  # bar_chart { x=state y=total_enrollment }
+  public view: enrollment_by_state is {
+    group_by:
+      # label="State"
+      state
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+      percent_FT
+      percent_PT
+    order_by: total_enrollment desc
+    limit: 12
+  }
+
+  #" Total enrollment and full-time/part-time shares by institution level.
+  # bar_chart { x=level y=total_enrollment }
+  public view: enrollment_by_level is {
+    group_by:
+      # label="Institution Level"
+      level
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+      percent_FT
+      percent_PT
+    order_by: total_enrollment desc
+  }
+
+  #" Total enrollment and full-time/part-time shares by institution control.
+  # bar_chart { x=control y=total_enrollment }
+  public view: enrollment_by_control is {
+    group_by:
+      # label="Institution Control"
+      control
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+      percent_FT
+      percent_PT
+    order_by: total_enrollment desc
+  }
+
+  #" Total enrollment by campus size tier (excludes institutions without reported enrollment).
+  # bar_chart { x=enrollment_size y=total_enrollment }
+  public view: college_size_chart is {
+    where: has_enrollment_data
+    group_by:
+      # label="Campus Size Tier"
+      enrollment_size
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+      percent_FT
+      percent_PT
+    order_by: total_enrollment desc
+  }
+
+  #" Summary table of enrollment and attendance split across campus size tiers.
+  # table
+  public view: college_size_summary is {
+    group_by: enrollment_size
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+      percent_FT
+      percent_PT
+    order_by: total_enrollment desc
+  }
+
+  #" Count of institutions grouped by attendance category (Mostly Full-Time, Mixed, Mostly Part-Time).
+  # bar_chart { x=attendance_category y=college_count }
+  public view: by_attendance_category is {
+    group_by: attendance_category
+    aggregate:
+      college_count
+      total_enrollment
+      percent_FT
+      percent_PT
+    order_by: college_count desc
+  }
+
+  #" Top 15 institutions sorted by total enrollment, showing part-time share and Model A/B targeting status.
+  # table
+  public view: top_institutions is {
+    where: has_enrollment_data
+    group_by:
+      # label="Institution"
+      institution_name
+      # label="State"
+      state
+      # label="Control"
+      control
+      # label="Level"
+      level
+      # label="Targeting Shift"
+      targeting_shift
+    aggregate:
+      total_enrollment
+      total_pt_enrollment
+      percent_PT
+    order_by: total_enrollment desc
+    limit: 15
+  }
+
+  #" Model A vs. Model B part-time student capture rate, lift, and campus counts broken down by sector and level segment.
+  public view: segment_model_comparison is {
+    where: has_enrollment_data
+    group_by: sector_segment
+    aggregate:
+      college_count
+      total_pt_enrollment
+      share_of_total_pt is total_pt_enrollment / all(total_pt_enrollment)
+      rule_a_targeted_campuses
+      rule_b_targeted_campuses
+      rule_a_pt_captured
+      rule_b_pt_captured
+      rule_a_pt_capture_rate
+      rule_b_pt_capture_rate
+      capture_rate_lift_b_vs_a
+      rule_a_pt_per_campus
+      rule_b_pt_per_campus
+      rule_a_pt_concentration
+      rule_b_pt_concentration
+    order_by: total_pt_enrollment desc
+  }
+
+  #" Composite overview combining total metrics with breakdowns by level, state, and size tier.
+  public view: enrollment_comparison is {
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+    nest:
+      enrollment_by_level
+      enrollment_by_state
+      college_size_summary
+  }
+}
+
+given:
+  # label="State" control=select suggest { query=state_suggest dimension=state }
+  STATE :: filter<string> is f''
+
+  # label="Institution Control" control=multiselect suggest { query=control_suggest dimension=control }
+  CONTROL :: filter<string> is f''
+
+  # label="Institution Level" control=multiselect suggest { query=level_suggest dimension=level }
+  LEVEL :: filter<string> is f''
+
+  # label="Degree Status" control=select suggest { query=degree_status_suggest dimension=degree_status }
+  DEGREE_STATUS :: filter<string> is f''
+
+  # label="Institution Enrollment" range_min=0 range_max=190000
+  ENROLLMENT_RANGE :: filter<number> is f''
+
+query: state_suggest is ipeds2023_v2 -> {
+  where:
+    state is not null,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS,
+    enrollment ~ $ENROLLMENT_RANGE
+  group_by: state
+  aggregate: total_enrollment
+  order_by: total_enrollment desc
+  limit: 100
+}
+
+query: control_suggest is ipeds2023_v2 -> {
+  where:
+    control is not null,
+    state ~ $STATE,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS,
+    enrollment ~ $ENROLLMENT_RANGE
+  group_by: control
+  aggregate: total_enrollment
+  order_by: total_enrollment desc
+  limit: 50
+}
+
+query: level_suggest is ipeds2023_v2 -> {
+  where:
+    level is not null,
+    state ~ $STATE,
+    control ~ $CONTROL,
+    degree_status ~ $DEGREE_STATUS,
+    enrollment ~ $ENROLLMENT_RANGE
+  group_by: level
+  aggregate: total_enrollment
+  order_by: total_enrollment desc
+  limit: 50
+}
+
+query: degree_status_suggest is ipeds2023_v2 -> {
+  where:
+    degree_status is not null,
+    state ~ $STATE,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    enrollment ~ $ENROLLMENT_RANGE
+  group_by: degree_status
+  aggregate: total_enrollment
+  order_by: total_enrollment desc
+  limit: 50
+}

@@ -1,0 +1,282 @@
+##! experimental.givens
+
+source: ipeds2023_raw is duckdb.table('docs/ipeds_2023.parquet')
+
+#" U.S. postsecondary institutions in 2023 (IPEDS): institutional characteristics and fall enrollment by attendance status and degree level.
+#(agent) One row per U.S. postsecondary institution (5,762 rows; 5,673 with reported enrollment). Prefer total_enrollment, college_count, average_enrollment, percent_FT, and percent_PT.
+source: ipeds2023 is ipeds2023_raw extend {
+  rename:
+    institution_id is `unitid`
+    institution_name is `institution name`
+    state is `HD2023.State abbreviation`
+    control is `HD2023.Control of institution`
+    level is `HD2023.Level of institution`
+    degree_status is `HD2023.Degree-granting status`
+    enrollment is `DRVEF2023_RV.Total  enrollment`
+    FT_enrollment is `DRVEF2023_RV.Full-time enrollment`
+    PT_enrollment is `DRVEF2023_RV.Part-time enrollment`
+    UG_enrollment is `DRVEF2023_RV.Undergraduate enrollment`
+    GR_enrollment is `DRVEF2023_RV.Graduate enrollment`
+
+  primary_key: institution_id
+
+  measure:
+    # label="Total Enrollment" number="#,##0"
+    total_enrollment is sum(enrollment)
+
+    # label="Avg Enrollment" number="#,##0"
+    average_enrollment is avg(enrollment)
+
+    # label="Institutions" number="#,##0"
+    college_count is count()
+
+    # label="Small (<3k)" number="#,##0"
+    small_college_count is count() {
+      where: enrollment < 3000
+    }
+
+    # label="Medium (3k-10k)" number="#,##0"
+    medium_college_count is count() {
+      where: enrollment >= 3000 and enrollment < 10000
+    }
+
+    # label="Large (10k+)" number="#,##0"
+    large_college_count is count() {
+      where: enrollment >= 10000
+    }
+
+    # label="Full-Time %" percent
+    percent_FT is sum(FT_enrollment) / sum(enrollment)
+
+    # label="Part-Time %" percent
+    percent_PT is sum(PT_enrollment) / sum(enrollment)
+
+    # label="Undergraduate %" percent
+    percent_UG is sum(UG_enrollment) / sum(enrollment)
+
+    # label="Graduate %" percent
+    percent_GR is sum(GR_enrollment) / sum(enrollment)
+
+  dimension:
+    is_small is enrollment < 3000
+    is_medium is enrollment >= 3000 and enrollment < 10000
+    is_large is enrollment >= 10000
+
+    attendance_category is
+      pick 'Mostly Full-Time' when
+        FT_enrollment / enrollment >= 0.75
+      pick 'Mixed Enrollment' when
+        FT_enrollment / enrollment >= 0.50
+      pick 'Mostly Part-Time' when
+        FT_enrollment / enrollment > 0
+      else 'No Enrollment Data'
+}
+
+#" Extended IPEDS 2023 model with campus size tiers and reusable dashboard views.
+#(agent) Use this source for all enrollment dashboards and breakdowns by state, institution control, level, attendance category, and size tier.
+source: ipeds2023_v2 is ipeds2023 extend {
+  dimension:
+    enrollment_size is
+      pick 'Large (10,000+)' when is_large
+      pick 'Medium (3,000–9,999)' when is_medium
+      pick 'Small (<3,000)' when is_small
+      else 'No Enrollment Data'
+
+    # label="State"
+    state_label is state
+
+    # label="Institution"
+    institution_label is institution_name
+
+    # label="Control"
+    control_label is control
+
+    # label="Level"
+    level_label is level
+
+    # label="Degree Status"
+    degree_status_label is degree_status
+
+  # bar_chart { x=state y=total_enrollment }
+  view: enrollment_by_state is {
+    group_by:
+      # label="State"
+      state
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+      percent_FT
+      percent_PT
+    order_by: total_enrollment desc
+    limit: 12
+  }
+
+  # bar_chart { x=level y=total_enrollment }
+  view: enrollment_by_level is {
+    group_by:
+      # label="Institution Level"
+      level
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+      percent_FT
+      percent_PT
+    order_by: total_enrollment desc
+  }
+
+  # bar_chart { x=control y=total_enrollment }
+  view: enrollment_by_control is {
+    group_by:
+      # label="Institution Control"
+      control
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+      percent_FT
+      percent_PT
+    order_by: total_enrollment desc
+  }
+
+  # bar_chart { x=enrollment_size y=total_enrollment }
+  view: college_size_chart is {
+    where: enrollment is not null
+    group_by:
+      # label="Campus Size Tier"
+      enrollment_size
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+      percent_FT
+      percent_PT
+    order_by: total_enrollment desc
+  }
+
+  # table
+  view: college_size_summary is {
+    group_by: enrollment_size
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+      percent_FT
+      percent_PT
+    order_by: total_enrollment desc
+  }
+
+  # bar_chart { x=attendance_category y=college_count }
+  view: by_attendance_category is {
+    group_by: attendance_category
+    aggregate:
+      college_count
+      total_enrollment
+      percent_FT
+      percent_PT
+    order_by: college_count desc
+  }
+
+  # table
+  view: top_institutions is {
+    where: enrollment is not null
+    group_by:
+      # label="Institution"
+      institution_name
+      # label="State"
+      state
+      # label="Control"
+      control
+      # label="Level"
+      level
+      # label="Size Tier"
+      enrollment_size
+    aggregate:
+      total_enrollment
+      percent_FT
+      percent_UG
+      percent_GR
+    order_by: total_enrollment desc
+    limit: 15
+  }
+
+  view: enrollment_comparison is {
+    aggregate:
+      total_enrollment
+      college_count
+      average_enrollment
+    nest:
+      enrollment_by_level
+      enrollment_by_state
+      college_size_summary
+  }
+}
+
+given:
+  # label="State" control=select suggest { query=state_suggest dimension=state }
+  STATE :: filter<string> is f''
+
+  # label="Institution Control" control=multiselect suggest { query=control_suggest dimension=control }
+  CONTROL :: filter<string> is f''
+
+  # label="Institution Level" control=multiselect suggest { query=level_suggest dimension=level }
+  LEVEL :: filter<string> is f''
+
+  # label="Degree Status" control=select suggest { query=degree_status_suggest dimension=degree_status }
+  DEGREE_STATUS :: filter<string> is f''
+
+  # label="Institution Enrollment" range_min=0 range_max=190000
+  ENROLLMENT_RANGE :: filter<number> is f''
+
+query: state_suggest is ipeds2023_v2 -> {
+  where:
+    state is not null,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS,
+    enrollment ~ $ENROLLMENT_RANGE
+  group_by: state
+  aggregate: total_enrollment
+  order_by: total_enrollment desc
+  limit: 100
+}
+
+query: control_suggest is ipeds2023_v2 -> {
+  where:
+    control is not null,
+    state ~ $STATE,
+    level ~ $LEVEL,
+    degree_status ~ $DEGREE_STATUS,
+    enrollment ~ $ENROLLMENT_RANGE
+  group_by: control
+  aggregate: total_enrollment
+  order_by: total_enrollment desc
+  limit: 50
+}
+
+query: level_suggest is ipeds2023_v2 -> {
+  where:
+    level is not null,
+    state ~ $STATE,
+    control ~ $CONTROL,
+    degree_status ~ $DEGREE_STATUS,
+    enrollment ~ $ENROLLMENT_RANGE
+  group_by: level
+  aggregate: total_enrollment
+  order_by: total_enrollment desc
+  limit: 50
+}
+
+query: degree_status_suggest is ipeds2023_v2 -> {
+  where:
+    degree_status is not null,
+    state ~ $STATE,
+    control ~ $CONTROL,
+    level ~ $LEVEL,
+    enrollment ~ $ENROLLMENT_RANGE
+  group_by: degree_status
+  aggregate: total_enrollment
+  order_by: total_enrollment desc
+  limit: 50
+}
